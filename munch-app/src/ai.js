@@ -1,5 +1,6 @@
 import { getMcp, getSample, getPermissions } from "./claude.js";
-import { MEALS, round1 } from "./calc.js";
+import { DAY_NAMES, MEALS, addDays, dayLabel, dow, fmtDate, round1 } from "./calc.js";
+import { again, mentionedDays } from "./history.js";
 
 /* ---------- searching the food library (Hebrew-aware) ---------- */
 
@@ -71,6 +72,7 @@ export function searchFoods(foods, query, limit = 8) {
 const SKIP = new Set(("אכלתי שתיתי היום אתמול בבוקר בצהריים בערב בלילה ארוחת ארוחה בוקר צהריים ערב נשנוש נשנושים עם בלי של על גם עוד קצת הרבה מעט חצי רבע שליש אחד אחת שני שתי שתיים שלוש שלושה ארבע ארבעה חמש חמישה " +
   "גרם גר ג קג מל מ ליטר כף כפות כפית כפיות כוס כוסות ספל קערה קערית צלחת מנה מנות יחידה יחידות פרוסה פרוסות חתיכה חתיכות משולש משולשים קופסה גביע בקבוק פחית שקית חופן קטן קטנה גדול גדולה בינוני בינונית " +
   "או וגם שהיה שהיו היה היו לי אני את זה זו מה כמו בערך בתוך לתוך ועוד וקצת " +
+  "שלשום אמש שבת בשבת יום ביום ימים יומיים שבוע בשבוע שבועיים שבועות לפני שעבר שעברה האחרון האחרונה הקודם הקודמת פעם בפעם בראשון בשני בשלישי ברביעי בחמישי בשישי ראשון שלישי רביעי חמישי שישי " +
   "דקה דקות שעה שעות קמ צעדים הליכה הליכת ריצה ריצת אימון שחייה אופניים כושר יוגה פילאטיס").split(" ").map(norm));
 /**
  * Looks the message up in the user's list before Claude sees it, so most foods need no lookup round:
@@ -104,6 +106,19 @@ export function prefetchFoods(foods, text, max = 45) {
   return { items: [...items.values()], phrases };
 }
 
+/** Logged items whose name matches `query`, latest first: all of its words, or else any of them. */
+function searchLog(entries, query, limit = 12) {
+  const base = (t) => root(stem(t)).replace(/(?<=..)[הת]$/, ""); // פשטידה = פשטידת (בצל)
+  const q = tokens(query).map(base);
+  if (!q.length) return [];
+  const hits = entries.map((e) => {
+    const words = tokens(e.name).map(base);
+    return [q.filter((t) => words.some((w) => w === t || (t.length > 2 && w.includes(t)))).length, e];
+  }).filter((x) => x[0]);
+  const best = hits.filter((x) => x[0] === q.length);
+  return (best.length ? best : hits).map((x) => x[1]).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+}
+
 /* ---------- the prompt ---------- */
 
 const INSTRUCTIONS = `You are the logging engine of a personal calorie tracker used in Israel. The user writes in Hebrew, freely, about what they ate on a given day and/or exercise they did. They may also ask to change or delete items already logged that day. Turn the message into changes to that day's log. A message can mix food and exercise.
@@ -113,6 +128,15 @@ How to work (fast: every tool round costs the user time):
 - Use as few rounds as you can. In each round make ALL the calls you can already make, together: all search_my_foods calls for uncovered foods at once; all web_search calls for whole dishes and foods missing from the list at once; then, only for dishes not found online, all their missing components at once. If everything is covered by the list, answer right away with no tool call.
 
 1. Split the message into individual foods and drinks with the amount eaten. When no amount is given, assume one typical ISRAELI serving and say so in sourceNote. Use Israeli sizes, not American ones. Typical references: medium cucumber ≈ 100 g, medium tomato ≈ 120 g, medium apple ≈ 150 g, banana ≈ 120 g (peeled), egg (L) ≈ 55 g without shell, slice of bread ≈ 30 g, pita ≈ 90 g, laffa ≈ 120 g, schnitzel ≈ 130 g, portion of hummus in a restaurant ≈ 200 g, tablespoon of oil ≈ 13 g, tablespoon of raw tahini ≈ 15 g, cup = 240 ml, tablespoon = 15 ml, teaspoon = 5 ml, "קופסה" of cottage/white cheese = 250 g, Israeli yogurt cup ≈ 150–200 g (check the product). The user's own portion definitions (listed below the instructions) ALWAYS override these defaults.
+1b. Pointing to a past log. The user can point to something they logged on another day: "קפה כמו אתמול", "פשטידת בצל כמו בשבת", "ארוחת בוקר כמו ביום שלישי", "אותו סלט מאתמול", "הכל כמו אתמול", "כמו בפעם הקודמת". Then the logged item IS the answer: it comes before every source in 2 (except values the user wrote), and needs no search_my_foods or web_search.
+   - The days the message mentions were already worked out, and their logs are given below ("Past days"), each item with a ref (h1, h2, ...; exercise hx1, ...). Trust those dates: "בשבת" is the latest Saturday, "בשבת שעברה" the one before it. For any other day, or "כמו בפעם הקודמת" / "כמו תמיד", call search_my_log (by food, dates or both); for "הבוקר" / "מקודם" use the day's current log (e1, ...).
+   - Find the item by meaning, not exact words ("קפה" may be logged as "הפוך גדול"). Log it with "sameAs": its ref, and its amount and unit; the app copies its exact values. Same amount as then, unless this message gives another amount: then keep the item's unit (or give "grams") and put the new amount.
+   - It applies only to the foods the user pointed with. "קפה כמו אתמול וטוסט" = yesterday's coffee, and a toast handled as usual.
+   - A whole meal or day ("ארוחת בוקר כמו אתמול", "הכל כמו בשבת"): every item of that meal or day, each with its own sameAs and its original meal.
+   - Several items of that day fit one food: identical ones count once; different ones → the one from the same meal, else the last, and say so in notes.
+   - With a change ("כמו אתמול אבל עם חלב סויה"): start from the logged item, change only what they said (look the new component up as usual), source "log", no sameAs, and explain in sourceNote.
+   - The day has no such food: call search_my_log with the food. If it was logged on another day, use the latest one and say in notes which day it's from and that it wasn't found on the day they asked. If it was never logged, handle the food as usual and say so in notes.
+   - A day mentioned without pointing to its log ("קניתי אתמול לחם, אכלתי פרוסה") changes nothing.
 2. For each food or dish pick nutrition values by this priority, and record which one you used in "source":
    a. "user": the user wrote the nutrition values in the message. Use exactly what they wrote and fill in only what's missing.
    b. "library": the user's own list of foods and recipes (about 1,100 items: Israeli basics, vegetables, fruit, dairy, brands, their recipes). Every food and every component must be checked in the list first: in the "Already looked up" items, else with search_my_foods (retry with a shorter or alternative Hebrew name, e.g. singular, if nothing matches). WAIT for the list's answer before any web_search for that food: never call both for one food in the same round. List items may have "aliases" (other names for the same item) and "otherSizes" (more serving sizes with their weight, e.g. כף = 20 g): use them to match the user's words and to scale.
@@ -151,6 +175,7 @@ How to work (fast: every tool round costs the user time):
    - If the user states the calories burned (e.g. from a watch: "השעון אומר 350"), use exactly that number, source "user".
    - Otherwise estimate, source "estimate": NET calories = (MET − 1) × body weight (kg) × hours. Subtract 1 MET because resting burn is already counted in the daily target. Use the Compendium of Physical Activities for METs, matched to the intensity described (e.g. walking 5 km/h ≈ 3.5 MET, brisk walking 6 km/h ≈ 4.3, running 10 km/h ≈ 9.8, moderate cycling ≈ 6.8, strength training ≈ 3.5–5, swimming moderate ≈ 5.8). Step counts: roughly 1 km per 1,300 steps of walking. If the duration is missing, assume a typical session and say so.
    - minutes: duration (null if unknown). note: short Hebrew explanation, e.g. "הערכה: הליכה מהירה ≈4.3 MET × 95 ק״ג × 0.75 שעה".
+   - Exercise like a past day's ("הליכה כמו אתמול"): add "sameAs": its ref (hx1).
    - Changes to already-logged exercise use exerciseUpdate (ref x1, x2, ... with the full corrected item) and exerciseDelete (refs).
 
 Reply with ONLY one JSON object, no other text (empty arrays where nothing applies):
@@ -163,7 +188,7 @@ Reply with ONLY one JSON object, no other text (empty arrays where nothing appli
  "exerciseDelete":["x2"],
  "portions":[{"term":"כוס","value":"200 מ״ל"}],
  "notes":""}
-meal is one of breakfast, lunch, dinner, snack. source is one of user, library, label, web, composed, reference.`;
+meal is one of breakfast, lunch, dinner, snack. source is one of user, library, log, label, web, composed, reference. An item like one logged before also has "sameAs":"h1" (source "log").`;
 
 /** What to do with attached photos (added to the prompt only when there are any). */
 const PHOTOS = (n) => `
@@ -187,7 +212,7 @@ const num = (v) => {
   return isFinite(n) && n >= 0 ? n : 0;
 };
 const str = (v) => (typeof v === "string" ? v.trim() : "");
-const SOURCES = ["user", "library", "label", "web", "composed", "reference"];
+const SOURCES = ["user", "library", "log", "label", "web", "composed", "reference"];
 const cleanItem = (it, fallbackMeal) => ({
   name: str(it.name),
   amount: num(it.amount) || 1,
@@ -272,7 +297,7 @@ export const aiAvailable = async () => Boolean(await getSample());
  * where update/delete refer to real entry ids.
  * onStep(text) reports progress ("searching the web for ...").
  */
-export async function analyzeLog({ text, images = [], date, dayEntries, dayExercises = [], weightKg, foods, portions = [], defaultMeal, draft = null, adjustment = "", onStep, signal }) {
+export async function analyzeLog({ text, images = [], date, dayEntries, dayExercises = [], weightKg, foods, portions = [], pastEntries = [], pastExercises = [], defaultMeal, draft = null, adjustment = "", onStep, signal }) {
   const sample = await getSample();
   if (!sample) throw new Error("הניתוח עובד רק כשהאפליקציה פתוחה ב-claude.ai. אפשר להוסיף פריטים ידנית.");
   let mcp = await getMcp();
@@ -301,7 +326,43 @@ export async function analyzeLog({ text, images = [], date, dayEntries, dayExerc
     ? dayExercises.map((x, i) => `x${i + 1}: ${x.name}${x.minutes ? ` — ${x.minutes} דקות` : ""}, ${x.calories} קק״ל`).join("\n")
     : "(no exercise logged yet)";
 
+  /* past days, for "כמו אתמול": every item shown to the model gets a ref (h1, hx1) it can point back to */
+  const past = new Map(), pastRef = new Map(); // ref → logged item, and item id → ref
+  const refOf = (item, prefix) => {
+    const key = prefix + item.id;
+    if (!pastRef.has(key)) { const ref = prefix + (past.size + 1); pastRef.set(key, ref); past.set(ref, item); }
+    return pastRef.get(key);
+  };
+  const dayName = (d) => `${d} (יום ${DAY_NAMES[dow(d)]})`;
+  const pastLine = (e) => `${refOf(e, "h")}: ${e.name} — ${e.amount} ${e.unit}${e.grams ? ` (${e.grams} g)` : ""} (${MEALS[e.meal] || ""}), ${e.calories} קק״ל, פחמימות ${e.carbs}, חלבון ${e.protein}, שומן ${e.fat}, סיבים ${e.fiber}`;
+  const pastDay = (d) => {
+    const lines = [
+      ...pastEntries.filter((e) => e.date === d).map(pastLine),
+      ...pastExercises.filter((x) => x.date === d).map((x) => `${refOf(x, "hx")}: [exercise] ${x.name}${x.minutes ? ` — ${x.minutes} דקות` : ""}, ${x.calories} קק״ל`),
+    ];
+    return `${dayName(d)}:\n${lines.length ? lines.join("\n") : "(nothing logged that day)"}`;
+  };
+  const pointed = mentionedDays(`${text}\n${adjustment}`, date);
+
   const tools = [
+    {
+      name: "search_my_log",
+      description:
+        "Look up what the user logged on other days, only when the message points to it and the day isn't given in the prompt. Give a food (its latest times are returned), dates (YYYY-MM-DD, the full log of each), or both (that food on those dates).",
+      inputSchema: { type: "object", properties: { food: { type: "string" }, dates: { type: "array", items: { type: "string" } } } },
+      execute: ({ food, dates }) => {
+        const q = String(food || "").trim();
+        const ds = (Array.isArray(dates) ? dates : dates ? [dates] : []).map(String).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14);
+        mark("log: " + [q, ...ds].join(" "));
+        onStep?.(q ? `מחפש ביומן: ${q}` : "מחפש ביומן…");
+        if (!q) return ds.length ? ds.map(pastDay).join("\n\n") : "Give a food or dates.";
+        const before = pastEntries.filter((e) => e.date < date);
+        const hits = searchLog(ds.length ? pastEntries.filter((e) => ds.includes(e.date)) : before, q);
+        if (hits.length) return hits.map((e) => `${dayName(e.date)} ${pastLine(e)}`).join("\n");
+        const other = ds.length ? searchLog(before, q, 5) : [];
+        return other.length ? `Not logged on those dates. Its latest times:\n${other.map((e) => `${dayName(e.date)} ${pastLine(e)}`).join("\n")}` : `"${q}" was never logged.`;
+      },
+    },
     {
       name: "search_my_foods",
       description:
@@ -424,7 +485,7 @@ ${adjustment}
 
   const prompt = `${INSTRUCTIONS}
 
-Date of this log: ${date}. Default meal: ${defaultMeal}.
+Date of this log: ${dayName(date)}; the day before it is ${dayName(addDays(date, -1))}. Default meal: ${defaultMeal}.
 ${mcp ? "" : "Web search is not available right now: use the library or reference values, and mention in notes that branded products weren't checked online.\n"}
 The user's current weight: ${weightKg ? weightKg + " kg" : "unknown"}.
 
@@ -433,6 +494,9 @@ ${portions.length ? portions.map((p) => `- ${p.term} = ${p.value}`).join("\n") :
 
 Already looked up: the items of the user's list that match the words of the message (one per line; per serving):
 ${pre.items.length ? asItems(pre.items).map((x) => JSON.stringify(x)).join("\n") : "(no matches in the list)"}
+
+Past days the message mentions:
+${pointed.length ? pointed.map((p) => `"${p.phrase}" = ${pastDay(p.date)}`).join("\n\n") : "(none)"}
 
 The day's current food log:
 ${current}
@@ -483,7 +547,15 @@ ${text || (images.length ? "(no text: only the photos)" : "")}
 
   const components = new Map(); // logged item → its components
   const per100 = new Map(); // logged web item → its values per 100 g, as found online
+  const pointedAt = (ref) => past.get(String(ref)) || dayEntries.find((e) => e.id === refs.get(String(ref)));
   const parse = (r, it) => {
+    // "like yesterday": the values are copied from the logged item by the app, not retyped by the model
+    const orig = r.sameAs ? pointedAt(r.sameAs) : null;
+    if (orig && MEALS[orig.meal]) {
+      const same = again(orig, r.amount == null ? orig : it, (a, b) => norm(a) === norm(b));
+      Object.assign(it, same || {}, { source: "log", sourceNote: `כמו ${dayLabel(orig.date).replace(/^יום/, "ביום")}, ${fmtDate(orig.date)}` });
+      return it;
+    }
     components.set(it, cleanComponents(r.components));
     if (r.per100g && typeof r.per100g === "object" && num(r.per100g.calories) > 0) per100.set(it, r.per100g);
     return it;
@@ -597,6 +669,10 @@ ${text || (images.length ? "(no text: only the photos)" : "")}
     }
   }
   const cleanEx = (x) => ({
+    ...cleanExValues(x),
+    ...(past.get(String(x.sameAs))?.minutes && num(x.minutes) === past.get(String(x.sameAs)).minutes ? { calories: past.get(String(x.sameAs)).calories } : {}),
+  });
+  const cleanExValues = (x) => ({
     name: str(x.name),
     minutes: x.minutes == null ? null : Math.round(num(x.minutes)) || null,
     calories: Math.round(num(x.calories)),

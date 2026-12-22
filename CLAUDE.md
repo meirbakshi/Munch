@@ -20,12 +20,14 @@ The owner's personal Hebrew calorie tracker for their iPhone 17 Pro. Reply to th
 
 ## How the app behaves (owner's decisions)
 - Four tabs: יומן, התקדמות, תובנות, הגדרות. The tab bar must always be visible; `src/frame.js` keeps the shell inside the visible part of the frame.
-- Logging (`src/ai.js`) uses Claude through `sample`, with two page tools: `search_my_foods` and `web_search`. Values are taken in this order:
+- Logging (`src/ai.js`) uses Claude through `sample`, with three page tools: `search_my_foods`, `search_my_log` and `web_search`. Values are taken in this order:
   1. the owner's saved foods;
   2. the whole dish online;
   3. the dish built from its components, each looked up the same way;
   4. "ערך מקובל" (standard values), only as a last resort.
+- Pointing to a past log ("קפה כמו אתמול") comes before all of these. `src/history.js` works out the days, relative to the day being logged: "בשבת" is the latest Saturday, "בשבת שעברה" the one before it (same for every weekday). The app sends those days' logs with the request, and copies the logged item's exact values (scaled if the amount differs). If the food wasn't logged that day, the latest time it was is used, and the notes say so.
 - Review labels:
+  - "מהיומן": copied from another logged item (source `log`).
   - "מהרשימה שלך": from the saved list, however the food got there.
   - "מהרשת": found online during this log.
   - "נוסף לרשימה": shown with "מהרשת" when that item was added to the list.
