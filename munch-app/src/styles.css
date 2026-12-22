@@ -1,4 +1,6 @@
 /* Layout: iOS grouped app — large titles, inset grouped lists, bottom tab bar; one column, max 640px. */
+/* the home indicator's strip; frame.js raises it when the viewer reports none */
+:root { --safe-bottom: env(safe-area-inset-bottom, 0px); }
 :root {
   --toast-bg: rgba(28, 28, 30, 0.92);
   --seg-thumb: #ffffff;
@@ -158,10 +160,10 @@ html, body { height: 100%; }
 body { overflow: hidden; overscroll-behavior: none; }
 #root { height: 100%; }
 /* fixed to the viewport, so it never depends on how tall the host makes html/body */
-.shell { position: fixed; inset: var(--frame-top, 0px) 0 var(--frame-bottom, 0px); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.shell { position: fixed; inset: var(--frame-top, 0px) 0 var(--frame-bottom, 0px); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--safe-bottom); }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
 /* paints the home-indicator strip under the tab bar in the bar's color */
-body::after { content: ""; position: fixed; inset: auto 0 var(--frame-bottom, 0px); height: env(safe-area-inset-bottom, 0px); background: var(--blur); z-index: 19; }
+body::after { content: ""; position: fixed; inset: auto 0 var(--frame-bottom, 0px); height: var(--safe-bottom); background: var(--blur); z-index: 19; }
 body {
   margin: 0;
   color: var(--label);
@@ -322,7 +324,7 @@ button { cursor: pointer; }
 .sheet {
   width: 100%; max-width: 640px; max-height: calc(100% - 40px - env(safe-area-inset-top, 0px)); overflow-y: auto;
   background: var(--bg); border-radius: 14px 14px 0 0;
-  padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(20px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
   animation: rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .sheet .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--fill-2); margin: 0 auto 6px; }
@@ -336,7 +338,7 @@ button { cursor: pointer; }
 
 .toast {
   position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
-  bottom: calc(92px + env(safe-area-inset-bottom, 0px) + var(--frame-bottom, 0px)); max-width: min(560px, calc(100% - 32px));
+  bottom: calc(92px + var(--safe-bottom) + var(--frame-bottom, 0px)); max-width: min(560px, calc(100% - 32px));
   background: var(--toast-bg); color: #ffffff; border-radius: 14px; padding: 10px 16px; font-size: 15px; font-weight: 400;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); animation: fade 0.2s ease;
 }
