@@ -5,7 +5,6 @@ const files = fs.readdirSync(dir);
 const css = files.filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(`${dir}/${f}`, "utf8")).join("\n");
 const js = files.filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync(`${dir}/${f}`, "utf8")).join("\n");
 const page = `<title>יומן השומן</title>
-<meta name="claude:search" content="A personal calorie tracker in Hebrew. Write what you ate or what exercise you did in free text, review the calories and nutrients, and save them to the day's log. Also shows progress charts, weigh-ins, insights and settings. Food diary, diet journal.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="יומן השומן">
