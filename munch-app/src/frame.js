@@ -25,7 +25,13 @@ export function trackVisibleFrame() {
     root.setProperty("--frame-bottom", bottom + "px");
   }, { threshold: thresholds });
   io.observe(probe);
-  const onResize = () => { io.unobserve(probe); io.observe(probe); };
-  window.addEventListener("resize", onResize);
-  return () => { io.disconnect(); probe.remove(); window.removeEventListener("resize", onResize); };
+  // The observer reports only when the visible SHARE of the frame changes. When the frame slides (the keyboard
+  // opens and closes) the share stays the same, and a stale reading leaves the tab bar below the screen.
+  // Observing again forces a fresh reading: on the events that move the frame, and twice a second as a safety net.
+  const measure = () => { if (!document.hidden) { io.unobserve(probe); io.observe(probe); } };
+  const events = [[window, "resize"], [window, "pageshow"], [window, "focus"], [document, "visibilitychange"], [document, "focusin"], [document, "focusout"]];
+  if (window.visualViewport) events.push([window.visualViewport, "resize"], [window.visualViewport, "scroll"]);
+  for (const [t, e] of events) t.addEventListener(e, measure);
+  const timer = setInterval(measure, 500);
+  return () => { clearInterval(timer); io.disconnect(); probe.remove(); for (const [t, e] of events) t.removeEventListener(e, measure); };
 }

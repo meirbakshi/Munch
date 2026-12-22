@@ -19,7 +19,7 @@ The owner's personal Hebrew calorie tracker for their iPhone 17 Pro. Reply to th
 5. Git: work on a branch, open a PR to `main`, and squash-merge it. The owner asked for every change to go through a PR.
 
 ## How the app behaves (owner's decisions)
-- Four tabs: יומן, התקדמות, תובנות, הגדרות. The tab bar must always be visible; `src/frame.js` keeps the shell inside the visible part of the frame.
+- Four tabs: יומן, התקדמות, תובנות, הגדרות. The tab bar must always be visible; `src/frame.js` keeps the shell inside the visible part of the frame, and re-measures twice a second because a frame that slides (keyboard) triggers no event. Test it in an iframe taller than the screen, scrolled and scrolled back.
 - Logging (`src/ai.js`) uses Claude through `sample`, with three page tools: `search_my_foods`, `search_my_log` and `web_search`. Values are taken in this order:
   1. the owner's saved foods;
   2. the whole dish online;
