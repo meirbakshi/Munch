@@ -25,8 +25,9 @@ npm run build   # writes out/calorie-app.html
   - Weeks run Sunday to Saturday. High days get +X%, and the week's total stays the same.
   - 7-day balancing: each logged day's (target − net intake) is spread evenly over the next 7 days. Net intake is food minus exercise.
   - No day's target goes below the minimum.
-- **Free-text logging** (`src/ai.js`) runs Claude through the artifact `sample` capability, with two page tools:
+- **Free-text logging** (`src/ai.js`) runs Claude through the artifact `sample` capability, with three page tools:
   - a search of the user's own library;
+  - a search of the user's past logs ("קפה כמו אתמול"). `src/history.js` works out the days a message mentions, and their logs are sent with the request;
   - web search via the Parallel Search connector.
 
   The same prompt also handles exercise, portion-size definitions, and adjustments to a draft under review.

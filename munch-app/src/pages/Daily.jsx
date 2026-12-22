@@ -124,7 +124,7 @@ export default function Daily({ date, setDate, aiReady }) {
         {day && <BalanceNote day={day} s={s} />}
       </div>
 
-      <Composer date={date} entries={entries} exercises={exercises} weightKg={lw?.kg} foods={data.foods} portions={data.portions || []} aiReady={aiReady} onManual={() => setEditing({ isNew: true })} />
+      <Composer date={date} entries={entries} exercises={exercises} weightKg={lw?.kg} foods={data.foods} portions={data.portions || []} pastEntries={data.entries} pastExercises={data.exercises} aiReady={aiReady} onManual={() => setEditing({ isNew: true })} />
 
       <div className="section-head"><h2 className="section-title strong">היומן</h2><span className="meal-total num">{fmt(totals.calories)} קק״ל</span></div>
       {entries.length === 0 && exercises.length === 0 ? (
@@ -239,7 +239,7 @@ async function toJpeg(file) {
   return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("bad image"))), "image/jpeg", 0.88));
 }
 
-function Composer({ date, entries, exercises, weightKg, foods, portions, aiReady, onManual }) {
+function Composer({ date, entries, exercises, weightKg, foods, portions, pastEntries, pastExercises, aiReady, onManual }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
@@ -259,7 +259,7 @@ function Composer({ date, entries, exercises, weightKg, foods, portions, aiReady
 
   async function run({ draft, adjustment }) {
     ctl.current = new AbortController();
-    const r = await analyzeLog({ text, images: photos.map((p) => p.blob), date, dayEntries: entries, dayExercises: exercises, weightKg, foods, portions, defaultMeal, draft, adjustment, onStep: setStep, signal: ctl.current.signal });
+    const r = await analyzeLog({ text, images: photos.map((p) => p.blob), date, dayEntries: entries, dayExercises: exercises, weightKg, foods, portions, pastEntries, pastExercises, defaultMeal, draft, adjustment, onStep: setStep, signal: ctl.current.signal });
     // Saved foods and portion sizes are updated right away; each change can be undone from the review.
     const saved = [...(await applyLibrary(r.library)), ...(await applyPortions(r.portions))];
     return { r, saved };
@@ -479,12 +479,12 @@ function foodChange(c) {
 }
 
 /** Where an item's values came from, and whether it was just saved to the user's list. */
-const SOURCE_BADGES = { library: "מהרשימה שלך", label: "מהתווית", web: "מהרשת", composed: "מחושב מרכיבים", user: "כתבת", reference: "ערך מקובל", manual: "ידני" };
+const SOURCE_BADGES = { library: "מהרשימה שלך", log: "מהיומן", label: "מהתווית", web: "מהרשת", composed: "מחושב מרכיבים", user: "כתבת", reference: "ערך מקובל", manual: "ידני" };
 function SourceBadges({ item, saved }) {
   const label = SOURCE_BADGES[item.source];
   return (
     <>
-      {label && <span className={`badge ${["web", "library", "label"].includes(item.source) ? "web" : ""}`}>{label}</span>}
+      {label && <span className={`badge ${["web", "library", "log", "label"].includes(item.source) ? "web" : ""}`}>{label}</span>}
       {(item.source === "web" || item.source === "composed" || item.source === "label") && saved.has(norm(item.name)) && <span className="badge add">נוסף לרשימה</span>}
     </>
   );
